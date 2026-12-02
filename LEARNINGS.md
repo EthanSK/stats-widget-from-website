@@ -502,3 +502,10 @@ Each entry looks like:
 **Commit:** fbd1fe1
 **Guard:** Activity-log gate: zero 'CDP websocket disconnected' lines over 10 consecutive scrape cycles post-install. The [scheduler] staggering scrape log line ALSO fires whenever stagger applies, so it can be greped for to confirm the watermark code is actually executing.
 ---
+
+---
+**Date:** 2026-12-02
+**Trigger:** Audit optional local app replacement against the canonical temporary-staging rule.
+**Root cause:** `build.sh --install` removed the installed bundle before copying, so a partial copy had no immediate restoration path. Standard Sparkle installs were separate and unaffected.
+**Fix:** `scripts/install-local-app.swift` owns native destination-volume staging and atomic replacement; `build.sh --install` delegates after its existing signing and CLI smoke gates. Follow the [canonical staging rule](/Users/ethansarif-kattan/.codex/skills/development-workflow/references/macos-app-artifacts.md#temporary-staging-for-installed-apps); keep app-specific commands in AGENTS.md.
+**Guard:** `bash scripts/test-local-app-replacement.sh` runs disposable filesystem fixtures for success, repeat, first install, restoration, interruption/re-entry, ownership, foreign files, same-volume/outside-Applications refusal and fallback. Production CLI/signing/runtime actions are excluded from fixture execution. No app install or runtime qualification is implied by these checks.

@@ -70,6 +70,12 @@ Documentation-only commits (README, docs/, .github/, AGENTS.md, scripts/
 release helpers) are exempt from the bump check. To bypass for a genuine
 non-shipping change set `SKIP_VERSION_CHECK=1` in the environment.
 
+## Shared development workflow
+
+Follow [Development Workflow](/Users/ethansarif-kattan/.codex/skills/development-workflow/SKILL.md), including its [temporary staging for installed apps](/Users/ethansarif-kattan/.codex/skills/development-workflow/references/macos-app-artifacts.md#temporary-staging-for-installed-apps). Keep the project-specific version, signing, DEV_RESIGN, CLI smoke and widget/runtime checks below.
+
+`./scripts/build.sh --install` delegates local replacement to `scripts/install-local-app.swift`. The helper requires a candidate compatible with the installed signing requirement; a mismatch must not be bypassed by deleting the installed app. For a prepared candidate, rerunning `/usr/bin/swift scripts/install-local-app.swift <assembled-app>` reconciles its recorded interrupted transaction before proceeding. Filesystem-only verification is `bash scripts/test-local-app-replacement.sh`; it does not build or install the app. Sparkle keeps its standard update mechanism.
+
 ## Build flow
 
 `./scripts/build.sh` wraps `xcodegen` + `xcodebuild` for local Debug builds.

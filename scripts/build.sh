@@ -23,9 +23,9 @@ set -euo pipefail
 #   5. Smoke-tests the embedded CLI by sending it an MCP `initialize` request
 #      over stdio and confirming a clean response + exit. Failure aborts the
 #      build so a broken-CLI bundle never lands in /Applications by accident.
-#   6. If `--install` is passed, ditto's the assembled .app into /Applications
-#      after terminating any prior copy. Default behaviour is NOT to install —
-#      explicit opt-in only.
+#   6. If `--install` is passed, the native local installer stages and verifies
+#      the assembled app before replacing the canonical install. Installation
+#      remains explicit opt-in. — GPT-6.1 Sol
 #
 # Environment + flag reference:
 #   - DEV_RESIGN=1 or --dev-resign
@@ -44,8 +44,8 @@ set -euo pipefail
 #       Override the default `build/manual-test-derived` location. Useful for
 #       parallel builds.
 #   - --install
-#       Ditto the assembled .app to `/Applications` after the build + smoke
-#       test pass. Does NOT trigger by default — Mini-CC and CI both want the
+#       Replace the canonical app through install-local-app.swift after the
+#       build + smoke test pass. Does NOT trigger by default — Mini-CC and CI want the
 #       install separated from the pipeline step.
 #
 # CI / Release builds DO NOT use this script. The GitHub Actions workflow
@@ -496,47 +496,12 @@ fi
 echo "build.sh: embedded CLI smoke test passed (--mcp-stdio initialize round-trip)"
 
 # ---------------------------------------------------------------------------
-# STEP 6: optional install into /Applications.
-#
-# Off by default. Pass --install to opt in. The install step terminates any
-# prior copy of the app (so the AppGroup container isn't locked) and ditto's
-# the assembled bundle in.
+# STEP 6: optional local installation. The helper owns native staging,
+# signature compatibility, atomic replacement and interrupted recovery;
+# all build/signing/CLI smoke gates above still run first. — GPT-6.1 Sol
 # ---------------------------------------------------------------------------
 if [[ "$INSTALL_FLAG" == "1" ]]; then
-  echo "=== STEP 6: install to /Applications ==="
-  # v0.21.22 renamed the user-facing .app wrapper to "Stats Widget from
-  # Website.app" (voice 4002 / MBP-CC bridge msg-65036391). Local Debug
-  # builds via this script install to the new wrapper name. The internal
-  # executable name inside Contents/MacOS/ is unchanged
-  # (MacosWidgetsStatsFromWebsite), so pkill -f still matches the
-  # full-path pattern (spaces in the path are fine for grep-style match
-  # — pkill -f passes the pattern straight to its regex matcher).
-  INSTALLED_APP="/Applications/Stats Widget from Website.app"
-  # Best-effort terminate any running copy so the file replace doesn't fail.
-  pkill -f "$INSTALLED_APP/Contents/MacOS/MacosWidgetsStatsFromWebsite" 2>/dev/null || true
-  # Also terminate any leftover copy at the legacy wrapper path — a developer
-  # may have a v0.21.21-or-earlier install still running on the same machine.
-  pkill -f "/Applications/MacosWidgetsStatsFromWebsite.app/Contents/MacOS/MacosWidgetsStatsFromWebsite" 2>/dev/null || true
-  sleep 1
-
-  # Remove the prior install before copying. `ditto src dst` MERGES into an
-  # existing destination — it doesn't replace it — so files only in the OLD
-  # bundle (e.g. a stale `Contents/Resources/Browsers/Chromium.app/Contents/
-  # Frameworks/Chromium Framework.framework/Versions/<old>` directory left
-  # over from a previous Chromium version) survive the copy. The parent
-  # .app's sealed `CodeResources` (sealed at build time, before ditto) knows
-  # nothing about those leftover files, so `codesign -v` then fails with
-  # `a sealed resource is missing or invalid` even though the bundle we just
-  # built is itself fine. Pre-clearing the destination guarantees the
-  # post-install verify is checking the same file set we just sealed.
-  if [[ -d "$INSTALLED_APP" ]]; then
-    rm -rf "$INSTALLED_APP"
-  fi
-
-  ditto "$APP_PATH" "$INSTALLED_APP"
-  codesign -v "$INSTALLED_APP" >/dev/null 2>&1 \
-    || { echo "build.sh: ERROR — installed .app failed signature verification at $INSTALLED_APP" >&2; exit 1; }
-  echo "build.sh: installed to $INSTALLED_APP"
+  /usr/bin/swift "$(dirname "$0")/install-local-app.swift" "$APP_PATH"
 else
   echo "build.sh: --install not passed; not copying to /Applications."
   echo "build.sh:   Assembled bundle: $APP_PATH"

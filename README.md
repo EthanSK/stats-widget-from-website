@@ -41,10 +41,18 @@ xcodebuild -project MacosWidgetsStatsFromWebsite.xcodeproj -scheme MacosWidgetsS
 xcodebuild -project MacosWidgetsStatsFromWebsite.xcodeproj -scheme MacosWidgetsStatsFromWebsiteCLI -configuration Debug DEVELOPMENT_TEAM=T34G959ZG8 build
 ```
 
+Build output paths are owned by `scripts/build.sh`; release archives and dSYMs remain in `archives/` for symbol lookup. For shared build-output and installation policy, follow the [maintainer workflow reference](AGENTS.md#shared-development-workflow).
+
 The project uses Ethan's Apple Developer team for local signing. For compile-only
 agent checks on machines without signing assets, pass `CODE_SIGNING_ALLOWED=NO`
 on the command line. The app and widget targets are sandboxed and share data
 through the App Group container.
+
+### Optional local installation
+
+`./scripts/build.sh --install` runs the normal build/signing/CLI smoke gates, then calls the native replacement helper. The candidate must satisfy the current installed app’s signing requirement; incompatible development signing is refused before replacement. For an already assembled candidate, use `/usr/bin/swift scripts/install-local-app.swift <assembled-app>`.
+
+The local transaction record lives under `~/Library/Caches/com.ethansk.macos-widgets-stats-from-website/LocalInstall/`. Rerunning the helper reconciles an interrupted transaction; preserve that record and its referenced staging if recovery is still needed. Run `bash scripts/test-local-app-replacement.sh` for disposable filesystem fixtures without building or installing the app. Automatic updates continue through Sparkle.
 
 ### Local widget visibility (chronod-resign workaround)
 
