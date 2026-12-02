@@ -94,8 +94,9 @@ final class MenuBarController: ObservableObject {
         let menu = NSMenu()
 
         // Ethan wants each menu-bar dropdown to start with the app name and
-        // actual running version. Keep the localized bundle metadata as the
-        // source for this identity and the matching Quit action. — GPT-6.1 Sol
+        // actual running version. Clicking that row opens the app's normal
+        // controls through the same action as Open Preferences. Keep localized
+        // bundle metadata as the source for it and Quit. — GPT-6.1 Sol
         let appName = (Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String)
             ?? (Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String)
             ?? "Stats Widget from Website"
@@ -107,10 +108,10 @@ final class MenuBarController: ObservableObject {
                 format: NSLocalizedString("%1$@ %2$@", comment: "Menu header: app name and running version"),
                 appName, version
             ),
-            action: nil,
+            action: #selector(openPreferencesAction),
             keyEquivalent: ""
         )
-        identityItem.isEnabled = false
+        identityItem.target = self
         menu.addItem(identityItem)
         menu.addItem(NSMenuItem.separator())
 
