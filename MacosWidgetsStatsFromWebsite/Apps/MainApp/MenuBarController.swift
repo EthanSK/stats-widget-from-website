@@ -93,6 +93,27 @@ final class MenuBarController: ObservableObject {
     private func buildMenu() -> NSMenu {
         let menu = NSMenu()
 
+        // Ethan wants each menu-bar dropdown to start with the app name and
+        // actual running version. Keep the localized bundle metadata as the
+        // source for this identity and the matching Quit action. — GPT-6.1 Sol
+        let appName = (Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String)
+            ?? (Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String)
+            ?? "Stats Widget from Website"
+        let version = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
+            ?? (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String)
+            ?? NSLocalizedString("Version unavailable", comment: "Missing app version metadata")
+        let identityItem = NSMenuItem(
+            title: String(
+                format: NSLocalizedString("%1$@ %2$@", comment: "Menu header: app name and running version"),
+                appName, version
+            ),
+            action: nil,
+            keyEquivalent: ""
+        )
+        identityItem.isEnabled = false
+        menu.addItem(identityItem)
+        menu.addItem(NSMenuItem.separator())
+
         let preferencesItem = NSMenuItem(
             title: "Open Preferences…",
             action: #selector(openPreferencesAction),
@@ -142,7 +163,7 @@ final class MenuBarController: ObservableObject {
         menu.addItem(NSMenuItem.separator())
 
         let quitItem = NSMenuItem(
-            title: "Quit Stats Widget",
+            title: String(format: NSLocalizedString("Quit %@", comment: "Quit the named app"), appName),
             action: #selector(quitAction),
             keyEquivalent: "q"
         )
