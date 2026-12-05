@@ -95,6 +95,12 @@ xcodegen
 DEV_RESIGN=1 ALLOW_PROVISIONING_UPDATES=1 ./scripts/build.sh
 ```
 
+## Tests
+
+- Unit tests in `MacosWidgetsStatsFromWebsiteTests/` run through the `MacosWidgetsStatsFromWebsiteHookTests` scheme defined in `project.yml`. Per its comments, they use a temporary App Group container, a disposable keychain and a fake hook launcher, so they leave real settings, accounts and Terminal alone. After `xcodegen`, run `xcodebuild -project MacosWidgetsStatsFromWebsite.xcodeproj -scheme MacosWidgetsStatsFromWebsiteHookTests -derivedDataPath build.noindex/manual-test-derived test`; add `-only-testing:MacosWidgetsStatsFromWebsiteHookTests/<TestClass>` for a focused pass.
+- `./scripts/build.sh` finishes with the embedded CLI smoke test. `bash scripts/test-local-app-replacement.sh` checks installer replacement without building or installing. For memory-relief changes, follow [its verification section](docs/emergency-memory-relief.md#verification-and-limits).
+- The manual check is the tracker and widget refresh described under “Project ownership and verification” above.
+
 ## Other conventions
 
 - Per global CLAUDE.md: UI verification uses **native** `screencapture -l <windowID>`,
