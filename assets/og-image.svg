@@ -1,52 +1,107 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" width="1200" height="630">
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-labelledby="title desc">
+  <title id="title">Stats Widget — LLM usage on your desktop</title>
+  <desc id="desc">Two translucent macOS desktop widgets show Claude weekly usage at 81% and Codex weekly usage at 83%, beside the Stats Widget name.</desc>
+  <!--
+    Gallery card (Claude Opus 5.5, 2026-12-07).
+    - Name: "Stats Widget" at 118px across two lines, readable at 320–400px link previews.
+    - Visual: two translucent dark widgets modelled on the real public screenshot
+      (label top-left, large value, timestamp underneath) over a soft wallpaper-like wash, so
+      they read as desktop widgets. The values are illustrative. The terminal from the
+      screenshot is left out.
+    - Colour: the dark base, green #7eecaf, yellow #ffe27a and the 2x2 mark come from the
+      earlier stats-og.svg. Green fills the Claude bar, yellow the Codex bar.
+    - Copy: "LLM usage on your desktop", then a smaller line that keeps the app general
+      ("Or any number from any webpage.").
+    - Robustness: only installed Mac fonts (Helvetica Neue, falling back to Helvetica/Arial),
+      no letter-spacing, and no -apple-system-only stacks; the old card's scrambled glyphs
+      came from text that depended on those.
+  -->
   <defs>
-    <linearGradient id="bg" x1="0" x2="1" y1="0" y2="1">
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#0a0d10"/>
       <stop offset="1" stop-color="#070909"/>
     </linearGradient>
-    <radialGradient id="glow1" cx="0.18" cy="0.2" r="0.5">
-      <stop offset="0" stop-color="#7eecaf" stop-opacity="0.18"/>
+    <radialGradient id="glow-green" gradientUnits="userSpaceOnUse" cx="200" cy="140" r="520">
+      <stop offset="0" stop-color="#7eecaf" stop-opacity="0.16"/>
       <stop offset="1" stop-color="#7eecaf" stop-opacity="0"/>
     </radialGradient>
-    <radialGradient id="glow2" cx="0.85" cy="0.85" r="0.5">
-      <stop offset="0" stop-color="#ffe27a" stop-opacity="0.14"/>
+    <radialGradient id="glow-yellow" gradientUnits="userSpaceOnUse" cx="420" cy="600" r="420">
+      <stop offset="0" stop-color="#ffe27a" stop-opacity="0.10"/>
       <stop offset="1" stop-color="#ffe27a" stop-opacity="0"/>
     </radialGradient>
-    <linearGradient id="acc" x1="0" x2="1" y1="0" y2="0">
+    <!-- A soft "wallpaper" behind the widgets, echoing the pastel desktop in the screenshot. -->
+    <radialGradient id="wall-peach" gradientUnits="userSpaceOnUse" cx="790" cy="210" r="270">
+      <stop offset="0" stop-color="#ffbe92" stop-opacity="0.62"/>
+      <stop offset="1" stop-color="#ffbe92" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="wall-pink" gradientUnits="userSpaceOnUse" cx="1080" cy="150" r="290">
+      <stop offset="0" stop-color="#ff9fc8" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#ff9fc8" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="wall-sky" gradientUnits="userSpaceOnUse" cx="1010" cy="470" r="300">
+      <stop offset="0" stop-color="#9fd2ff" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#9fd2ff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="wall-lavender" gradientUnits="userSpaceOnUse" cx="800" cy="520" r="230">
+      <stop offset="0" stop-color="#c4b2ff" stop-opacity="0.42"/>
+      <stop offset="1" stop-color="#c4b2ff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="accent" gradientUnits="userSpaceOnUse" x1="80" y1="0" x2="620" y2="0">
       <stop offset="0" stop-color="#7eecaf"/>
       <stop offset="1" stop-color="#ffe27a"/>
     </linearGradient>
+    <filter id="widget-shadow" x="-30%" y="-30%" width="160%" height="170%">
+      <feDropShadow dx="0" dy="16" stdDeviation="18" flood-color="#000000" flood-opacity="0.45"/>
+    </filter>
   </defs>
-  <rect width="1200" height="630" fill="url(#bg)"/>
-  <rect width="1200" height="630" fill="url(#glow1)"/>
-  <rect width="1200" height="630" fill="url(#glow2)"/>
 
-  <!-- mark -->
-  <g transform="translate(80, 80)">
-    <rect x="0" y="0" width="64" height="64" rx="14" fill="#11161c" stroke="rgba(255,255,255,0.08)" stroke-width="1.4"/>
+  <rect width="1200" height="630" fill="url(#bg)"/>
+  <rect width="1200" height="630" fill="url(#glow-green)"/>
+  <rect width="1200" height="630" fill="url(#glow-yellow)"/>
+  <rect width="1200" height="630" fill="url(#wall-peach)"/>
+  <rect width="1200" height="630" fill="url(#wall-pink)"/>
+  <rect width="1200" height="630" fill="url(#wall-sky)"/>
+  <rect width="1200" height="630" fill="url(#wall-lavender)"/>
+
+  <!-- 2x2 mark from the earlier card. -->
+  <g transform="translate(80 88)">
+    <rect width="64" height="64" rx="14" fill="#11161c" stroke="#ffffff" stroke-opacity="0.1" stroke-width="1.5"/>
     <rect x="9" y="9" width="22" height="22" rx="5" fill="#7eecaf"/>
-    <rect x="33" y="9" width="22" height="22" rx="5" fill="rgba(255,255,255,0.07)"/>
-    <rect x="9" y="33" width="22" height="22" rx="5" fill="rgba(255,255,255,0.07)"/>
+    <rect x="33" y="9" width="22" height="22" rx="5" fill="#ffffff" fill-opacity="0.08"/>
+    <rect x="9" y="33" width="22" height="22" rx="5" fill="#ffffff" fill-opacity="0.08"/>
     <rect x="33" y="33" width="22" height="22" rx="5" fill="#ffe27a"/>
   </g>
-  <text x="160" y="120" font-family="-apple-system, SF Pro Text, system-ui" font-size="22" font-weight="600" fill="#eef2f6">Stats Widget from Website</text>
-  <text x="160" y="148" font-family="ui-monospace, SF Mono, monospace" font-size="13" fill="#8b98a8" letter-spacing="2">NATIVE · MACOS 13+ · MIT</text>
 
-  <!-- headline -->
-  <text x="80" y="290" font-family="-apple-system, SF Pro Display, system-ui" font-size="84" font-weight="600" fill="#eef2f6" letter-spacing="-3">Any number.</text>
-  <text x="80" y="380" font-family="-apple-system, SF Pro Display, system-ui" font-size="84" font-weight="600" letter-spacing="-3" fill="url(#acc)">Any webpage.</text>
-  <text x="80" y="470" font-family="-apple-system, SF Pro Display, system-ui" font-size="84" font-weight="600" fill="#eef2f6" letter-spacing="-3">On your desktop.</text>
+  <g font-family="Helvetica Neue, Helvetica, Arial, sans-serif">
+    <text x="76" y="262" font-size="118" font-weight="700" fill="#eef2f6">Stats</text>
+    <text x="76" y="380" font-size="118" font-weight="700" fill="#eef2f6">Widget</text>
+    <text x="80" y="452" font-size="40" font-weight="700" fill="url(#accent)">LLM usage on your desktop</text>
+    <text x="80" y="504" font-size="30" font-weight="500" fill="#c7cfd9">Or any number from any webpage.</text>
+  </g>
 
-  <text x="80" y="540" font-family="-apple-system, SF Pro Text, system-ui" font-size="20" fill="#c7cfd9">A native macOS WidgetKit app for the values you keep refreshing.</text>
+  <!-- Widget 1: Claude weekly. Translucent dark tile, green usage bar. -->
+  <g transform="translate(668 70)" font-family="Helvetica Neue, Helvetica, Arial, sans-serif">
+    <rect width="248" height="248" rx="44" fill="#1f191b" fill-opacity="0.74" stroke="#ffffff" stroke-opacity="0.16" stroke-width="1.5" filter="url(#widget-shadow)"/>
+    <text x="24" y="52" font-size="24" font-weight="500" fill="#ece4df">Claude weekly</text>
+    <text x="21" y="142" font-size="90" font-weight="700" fill="#f7f4f1">81%</text>
+    <text x="25" y="178" font-size="26" font-weight="500" fill="#d9d1cc">used</text>
+    <rect x="24" y="193" width="200" height="10" rx="5" fill="#ffffff" fill-opacity="0.14"/>
+    <rect x="24" y="193" width="162" height="10" rx="5" fill="#7eecaf"/>
+    <circle cx="32" cy="226" r="7.5" fill="none" stroke="#cfc7c2" stroke-width="2.2"/>
+    <path d="M32 221.5V226.5L35.5 228.5" fill="none" stroke="#cfc7c2" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="47" y="233" font-size="21" font-weight="500" fill="#cfc7c2">21:57</text>
+  </g>
 
-  <!-- example tile, top right -->
-  <g transform="translate(840, 200)">
-    <rect width="280" height="280" rx="22" fill="#11161e" stroke="rgba(255,255,255,0.08)"/>
-    <text x="20" y="40" font-family="ui-monospace, SF Mono, monospace" font-size="14" fill="#8b98a8" letter-spacing="2">CODEX · WEEKLY</text>
-    <text x="20" y="160" font-family="-apple-system-rounded, SF Pro Rounded, system-ui" font-size="100" font-weight="600" fill="#eef2f6" letter-spacing="-3">$42.<tspan font-size="60" fill="#8b98a8">18</tspan></text>
-    <circle cx="22" cy="248" r="5" fill="#5fd28f"/>
-    <text x="34" y="252" font-family="-apple-system, SF Pro Text, system-ui" font-size="14" fill="#8b98a8">updated 4m ago</text>
-    <!-- sparkline -->
-    <path d="M20,210 L60,196 L100,200 L140,180 L180,184 L220,168 L260,172" fill="none" stroke="#7eecaf" stroke-width="2"/>
+  <!-- Widget 2: Codex weekly. Same tile, yellow usage bar. -->
+  <g transform="translate(880 334)" font-family="Helvetica Neue, Helvetica, Arial, sans-serif">
+    <rect width="248" height="248" rx="44" fill="#1f191b" fill-opacity="0.74" stroke="#ffffff" stroke-opacity="0.16" stroke-width="1.5" filter="url(#widget-shadow)"/>
+    <text x="24" y="52" font-size="24" font-weight="500" fill="#ece4df">Codex weekly</text>
+    <text x="21" y="142" font-size="90" font-weight="700" fill="#f7f4f1">83%</text>
+    <text x="25" y="178" font-size="26" font-weight="500" fill="#d9d1cc">used</text>
+    <rect x="24" y="193" width="200" height="10" rx="5" fill="#ffffff" fill-opacity="0.14"/>
+    <rect x="24" y="193" width="166" height="10" rx="5" fill="#ffe27a"/>
+    <circle cx="32" cy="226" r="7.5" fill="none" stroke="#cfc7c2" stroke-width="2.2"/>
+    <path d="M32 221.5V226.5L35.5 228.5" fill="none" stroke="#cfc7c2" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="47" y="233" font-size="21" font-weight="500" fill="#cfc7c2">21:58</text>
   </g>
 </svg>
