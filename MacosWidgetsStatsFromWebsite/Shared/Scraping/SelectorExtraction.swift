@@ -55,6 +55,13 @@ enum SelectorExtractionError: LocalizedError {
 }
 
 enum SelectorExtractionJS {
+    private static let claudeFableSelectorAliases = [
+        "[data-testid=\"pace-week-scoped\"] > div:nth-child(1) > div:nth-child(2) > span:nth-child(2)":
+            "[data-testid=\"pace-week-scoped\"] [role=\"meter\"][aria-valuetext$=\" of Fable limit\"]",
+        "[data-testid=\"pace-week-scoped\"] > div:first-child > div:first-child > span.text-footnote > span:last-child":
+            "[data-testid=\"pace-week-scoped\"] span.block + span.block"
+    ]
+
     // Ethan's "Fable remaining" replaces the obsolete Claude session cap.
     // Ultra keeps this separate weekly allowance behind "This week" on every
     // fresh page. Keep this exact, provider-owned selector out of fuzzy fallback:
@@ -65,9 +72,11 @@ enum SelectorExtractionJS {
 
     static func validationScript(for selector: String) -> String {
         let selectorLiteral = javaScriptStringLiteral(selector)
+        let aliasLiteral = claudeFableSelectorAliases[selector].map(javaScriptStringLiteral) ?? "null"
         return """
         (() => {
           const selector = \(selectorLiteral);
+          const claudeFableSelectorAlias = \(aliasLiteral);
           // Read diagnostics once up front so login/challenge detection and
           // the scrape logs agree on the exact URL/title/body snapshot.
           const readyState = (() => {
@@ -123,23 +132,42 @@ enum SelectorExtractionJS {
           })();
 
           try {
-            // Open only the observed usage disclosure, once per page. Reuse the
-            // existing selector polling; React may mount the Fable bar later.
-            if (\(requiresClaudeFableDisclosure(selector: selector)) &&
-                window.location.hostname === 'claude.ai' &&
-                !document.querySelector(selector)) {
-              const toggle = document.querySelector('[data-testid="pace-week-toggle"]');
+            const isClaudeFableUsage = \(requiresClaudeFableDisclosure(selector: selector)) &&
+              window.location.origin === 'https://claude.ai' &&
+              (window.location.pathname === '/settings/usage' ||
+                (window.location.pathname === '/new' && window.location.hash === '#settings/usage'));
+            // GPT-6.2 Sol: Claude's new disclosure has aria-expanded and no
+            // test ID. Read its Fable meter while keeping saved selectors usable.
+            const findMatches = () => {
+              if (isClaudeFableUsage && claudeFableSelectorAlias) {
+                const updated = document.querySelectorAll(claudeFableSelectorAlias);
+                if (updated.length === 1) return updated;
+              }
+              return document.querySelectorAll(selector);
+            };
+            let matches = findMatches();
+            if (isClaudeFableUsage && !matches.length) {
+              const toggles = document.querySelectorAll(
+                '[data-testid="pace-week"] button[type="button"][aria-expanded="false"]:not(:disabled):not([aria-disabled="true"]), ' +
+                'button[data-testid="pace-week-toggle"][aria-expanded="false"]:not(:disabled):not([aria-disabled="true"])'
+              );
+              const toggle = toggles.length === 1 ? toggles[0] : null;
               if (toggle && !toggle.hasAttribute('data-stats-widget-expanded-fable')) {
                 toggle.setAttribute('data-stats-widget-expanded-fable', 'true');
                 toggle.click();
+                matches = findMatches();
               }
             }
-            const matches = document.querySelectorAll(selector);
             const element = matches[0] || null;
             const rect = element ? element.getBoundingClientRect() : null;
+            let text = element ? String(element.innerText || element.textContent || '').trim() : '';
+            if (!text && isClaudeFableUsage && element?.getAttribute('role') === 'meter') {
+              const percentage = (element.getAttribute('aria-valuetext') || '').match(/^([0-9]+(?:[.][0-9]+)?%) of Fable limit$/);
+              if (percentage) text = percentage[1];
+            }
             return {
               count: matches.length,
-              text: element ? String(element.innerText || element.textContent || '').trim() : '',
+              text: text,
               bbox: rect ? {
                 x: rect.left,
                 y: rect.top,

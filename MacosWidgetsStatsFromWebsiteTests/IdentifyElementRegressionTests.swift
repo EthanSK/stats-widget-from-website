@@ -262,25 +262,29 @@ final class IdentifyElementRegressionTests: XCTestCase {
         XCTAssertEqual(status["loginLikely"] as? Bool, false)
     }
 
-    func testClaudeFableDisclosureRevealsItsOwnPercentageWithoutRetoggling() throws {
-        let context = try fableUsageContext(hostname: "claude.ai", mountAfterClick: true)
-        let selector = "[data-testid=\"pace-week-scoped\"] span"
+    func testClaudeFableDisclosureReadsSavedPercentageAndResetSelectorsWithoutRetoggling() throws {
+        let context = try fableUsageContext(mountAfterClick: true)
+        let selector = "[data-testid=\"pace-week-scoped\"] > div:nth-child(1) > div:nth-child(2) > span:nth-child(2)"
         for _ in 0..<2 {
             let value = try XCTUnwrap(context.evaluateScript(SelectorExtractionJS.validationScript(for: selector)))
             let status = try XCTUnwrap(value.toDictionary())
             XCTAssertEqual(status["count"] as? Int, 1)
-            XCTAssertEqual(status["text"] as? String, "53% used")
+            XCTAssertEqual(status["text"] as? String, "53%")
             XCTAssertNil(context.exception)
         }
+        let resetSelector = "[data-testid=\"pace-week-scoped\"] > div:first-child > div:first-child > span.text-footnote > span:last-child"
+        let reset = try XCTUnwrap(context.evaluateScript(SelectorExtractionJS.validationScript(for: resetSelector)))
+        XCTAssertEqual(reset.toDictionary()?["text"] as? String, "Resets Dec 17, 1:00 AM")
         XCTAssertEqual(context.evaluateScript("clicks")?.toInt32(), 1)
     }
 
-    func testClaudeFableDisclosureDoesNotToggleWeeklyOrAnotherSite() throws {
-        for (hostname, selector) in [
-            ("claude.ai", "[data-testid=\"pace-week\"] span"),
-            ("example.com", "[data-testid=\"pace-week-scoped\"] span")
+    func testClaudeFableDisclosureDoesNotToggleForWeeklyUsageOrAnotherPage() throws {
+        for (origin, hash, selector) in [
+            ("https://claude.ai", "#settings/usage", "[data-testid=\"pace-week\"] span"),
+            ("https://claude.ai", "#settings/profile", "[data-testid=\"pace-week-scoped\"] span"),
+            ("https://example.com", "#settings/usage", "[data-testid=\"pace-week-scoped\"] span")
         ] {
-            let context = try fableUsageContext(hostname: hostname, mountAfterClick: true)
+            let context = try fableUsageContext(origin: origin, hash: hash, mountAfterClick: true)
             _ = context.evaluateScript(SelectorExtractionJS.validationScript(for: selector))
             XCTAssertNil(context.exception)
             XCTAssertEqual(context.evaluateScript("clicks")?.toInt32(), 0)
@@ -288,7 +292,7 @@ final class IdentifyElementRegressionTests: XCTestCase {
     }
 
     func testClaudeFableDisclosureWaitsForMountWithoutRepeatedClicks() throws {
-        let context = try fableUsageContext(hostname: "claude.ai", mountAfterClick: false)
+        let context = try fableUsageContext(mountAfterClick: false)
         for _ in 0..<2 {
             let value = try XCTUnwrap(context.evaluateScript(
                 SelectorExtractionJS.validationScript(for: "[data-testid=\"pace-week-scoped\"] span")
@@ -299,16 +303,25 @@ final class IdentifyElementRegressionTests: XCTestCase {
         XCTAssertEqual(context.evaluateScript("clicks")?.toInt32(), 1)
     }
 
-    private func fableUsageContext(hostname: String, mountAfterClick: Bool) throws -> JSContext {
+    private func fableUsageContext(
+        origin: String = "https://claude.ai", hash: String = "#settings/usage", mountAfterClick: Bool
+    ) throws -> JSContext {
         let context = try XCTUnwrap(JSContext())
-        let hostnameLiteral = String(decoding: try JSONEncoder().encode(hostname), as: UTF8.self)
+        let originLiteral = String(decoding: try JSONEncoder().encode(origin), as: UTF8.self)
+        let hashLiteral = String(decoding: try JSONEncoder().encode(hash), as: UTF8.self)
         context.evaluateScript("""
         var clicks = 0, mounted = false, attributes = {};
         var window = {
-          location: {hostname: \(hostnameLiteral), href: 'https://' + \(hostnameLiteral) + '/settings/usage'},
+          location: {origin: \(originLiteral), pathname: '/new', hash: \(hashLiteral), href: \(originLiteral) + '/new' + \(hashLiteral)},
           innerWidth: 1200, innerHeight: 800, devicePixelRatio: 2
         };
-        var percentage = {innerText: '53% used', getBoundingClientRect: () => ({left: 0, top: 0, width: 60, height: 20})};
+        var rect = () => ({left: 0, top: 0, width: 60, height: 20});
+        var meter = {
+          innerText: '',
+          getAttribute: name => ({role: 'meter', 'aria-valuetext': '53% of Fable limit'})[name],
+          getBoundingClientRect: rect
+        };
+        var reset = {innerText: 'Resets Dec 17, 1:00 AM', getBoundingClientRect: rect};
         var toggle = {
           hasAttribute: name => name in attributes,
           setAttribute: (name, value) => { attributes[name] = value; },
@@ -316,9 +329,19 @@ final class IdentifyElementRegressionTests: XCTestCase {
         };
         var document = {
           readyState: 'complete', title: 'Claude', body: {innerText: 'Your usage This week 69% used'},
-          querySelector: selector => selector === '[data-testid="pace-week-toggle"]' ? toggle :
-            (selector.startsWith('[data-testid="pace-week-scoped"]') && mounted ? percentage : null),
-          querySelectorAll: selector => selector.startsWith('[data-testid="pace-week-scoped"]') && mounted ? [percentage] : []
+          querySelector: () => null,
+          querySelectorAll: selector => {
+            if (selector.startsWith('[data-testid="pace-week"] button[type="button"][aria-expanded="false"]')) {
+              return mounted ? [] : [toggle];
+            }
+            if (mounted && selector === '[data-testid="pace-week-scoped"] [role="meter"][aria-valuetext$=" of Fable limit"]') {
+              return [meter];
+            }
+            if (mounted && selector === '[data-testid="pace-week-scoped"] span.block + span.block') {
+              return [reset];
+            }
+            return [];
+          }
         };
         """)
         XCTAssertNil(context.exception)
