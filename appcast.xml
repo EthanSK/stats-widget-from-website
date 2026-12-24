@@ -7,6 +7,15 @@
     <language>en</language>
     <atom:link href="https://ethansk.github.io/stats-widget-from-website/appcast.xml" rel="self" type="application/rss+xml" />
     <item>
+      <title>Stats Widget from Website v0.21.99</title>
+      <pubDate>Thu, 24 Dec 2026 13:32:37 +0000</pubDate>
+      <sparkle:version>129700146</sparkle:version>
+      <sparkle:shortVersionString>0.21.99</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+      <sparkle:releaseNotesLink>https://github.com/EthanSK/stats-widget-from-website/releases/tag/v0.21.99</sparkle:releaseNotesLink>
+      <enclosure url="https://github.com/EthanSK/stats-widget-from-website/releases/download/v0.21.99/Stats-Widget-from-Website-v0.21.99.zip" length="158834255" type="application/octet-stream" sparkle:version="129700146" sparkle:shortVersionString="0.21.99" sparkle:edSignature="ra5icRmbZzcETDZ7OUpBNizQeJlm9oVIa9u++XSJKGvCrytqd146glVnWXEqusjUx/cuj7KTHqJvS/mV23eNCg==" />
+    </item>
+    <item>
       <title>Stats Widget from Website v0.21.98</title>
       <pubDate>Thu, 10 Dec 2026 13:51:12 +0000</pubDate>
       <sparkle:version>129700145</sparkle:version>
