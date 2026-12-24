@@ -278,6 +278,33 @@ final class IdentifyElementRegressionTests: XCTestCase {
         XCTAssertEqual(context.evaluateScript("clicks")?.toInt32(), 1)
     }
 
+    func testClaudeFableDisclosureIgnoresPromotionalDialogs() throws {
+        let context = try fableUsageContext(mountAfterClick: true)
+        // Claude usage on 2026-12-24 had the weekly disclosure and two
+        // aria-haspopup=dialog promotions. The percentage is synthetic.
+        context.evaluateScript("candidates = [toggle, promo, promo]")
+        let selector = "[data-testid=\"pace-week-scoped\"] > div:nth-child(1) > div:nth-child(2) > span:nth-child(2)"
+        let result = try XCTUnwrap(context.evaluateScript(SelectorExtractionJS.validationScript(for: selector)))
+        XCTAssertEqual(result.toDictionary()?["text"] as? String, "53%")
+        XCTAssertEqual(context.evaluateScript("clicks")?.toInt32(), 1)
+        XCTAssertEqual(context.evaluateScript("popupClicks")?.toInt32(), 0)
+        XCTAssertNil(context.exception)
+    }
+
+    func testClaudeFableDisclosureSkipsPopupOnlyAndAmbiguousControls() throws {
+        for candidates in ["[promo]", "[toggle, promo, toggle]"] {
+            let context = try fableUsageContext(mountAfterClick: true)
+            context.evaluateScript("candidates = \(candidates)")
+            let result = try XCTUnwrap(context.evaluateScript(
+                SelectorExtractionJS.validationScript(for: "[data-testid=\"pace-week-scoped\"] span")
+            ))
+            XCTAssertEqual(result.toDictionary()?["count"] as? Int, 0)
+            XCTAssertEqual(context.evaluateScript("clicks")?.toInt32(), 0)
+            XCTAssertEqual(context.evaluateScript("popupClicks")?.toInt32(), 0)
+            XCTAssertNil(context.exception)
+        }
+    }
+
     func testClaudeFableDisclosureDoesNotToggleForWeeklyUsageOrAnotherPage() throws {
         for (origin, hash, selector) in [
             ("https://claude.ai", "#settings/usage", "[data-testid=\"pace-week\"] span"),
@@ -327,12 +354,19 @@ final class IdentifyElementRegressionTests: XCTestCase {
           setAttribute: (name, value) => { attributes[name] = value; },
           click: () => { clicks++; mounted = \(mountAfterClick); }
         };
+        var candidates = [toggle], popupClicks = 0;
+        var promo = {
+          hasAttribute: name => name === 'aria-haspopup',
+          getAttribute: name => name === 'aria-haspopup' ? 'dialog' : null,
+          setAttribute: () => {},
+          click: () => { popupClicks++; }
+        };
         var document = {
           readyState: 'complete', title: 'Claude', body: {innerText: 'Your usage This week 69% used'},
           querySelector: () => null,
           querySelectorAll: selector => {
             if (selector.startsWith('[data-testid="pace-week"] button[type="button"][aria-expanded="false"]')) {
-              return mounted ? [] : [toggle];
+              return mounted ? [] : candidates;
             }
             if (mounted && selector === '[data-testid="pace-week-scoped"] [role="meter"][aria-valuetext$=" of Fable limit"]') {
               return [meter];

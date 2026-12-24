@@ -147,10 +147,12 @@ enum SelectorExtractionJS {
             };
             let matches = findMatches();
             if (isClaudeFableUsage && !matches.length) {
-              const toggles = document.querySelectorAll(
+              // Promotional dialogs also expose aria-expanded. Only an inline
+              // disclosure can reveal Fable. Never guess among several. — GPT-6.3 Astra
+              const toggles = Array.from(document.querySelectorAll(
                 '[data-testid="pace-week"] button[type="button"][aria-expanded="false"]:not(:disabled):not([aria-disabled="true"]), ' +
                 'button[data-testid="pace-week-toggle"][aria-expanded="false"]:not(:disabled):not([aria-disabled="true"])'
-              );
+              )).filter(button => !button.hasAttribute('aria-haspopup') || button.getAttribute('aria-haspopup') === 'false');
               const toggle = toggles.length === 1 ? toggles[0] : null;
               if (toggle && !toggle.hasAttribute('data-stats-widget-expanded-fable')) {
                 toggle.setAttribute('data-stats-widget-expanded-fable', 'true');

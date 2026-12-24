@@ -24,6 +24,15 @@ Each entry looks like:
 (newest first)
 
 ---
+**Date:** 2026-12-24
+**Trigger:** Restore Fable remaining.
+**Symptom:** The Claude weekly total refreshed, but Fable stopped updating.
+**Root cause:** Two promotional dialog buttons also used `aria-expanded=false` inside the weekly section. Three candidates tripped the single-button guard even though the Fable meter was still available.
+**Fix:** In `SelectorExtraction.swift`, exclude popup triggers before requiring exactly one inline disclosure. Keep the saved Fable meter and reset selectors. A missing meter must never silently become a zero or the weekly total.
+**Guard:** Test the disclosure with both promotions, a popup by itself and ambiguous inline buttons. On a fresh usage page verify the expanded meter and its own reset text.
+---
+
+---
 **Date:** 2026-11-21
 **Trigger:** The 0% Gemini widget returned to a long clipped sentence; the weekly card showed the same short reset.
 **Root cause:** At exhaustion Google adds a second sentence about credits, and the weekly card explicitly substitutes the blocked 5-hour window. The original formatter rejected the extra sentence, while the weekly caption lost the window's identity. A line limit alone also does not reserve vertical room in a small widget.
