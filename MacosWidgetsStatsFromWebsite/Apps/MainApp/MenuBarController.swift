@@ -45,6 +45,7 @@ final class MenuBarController: ObservableObject {
     static let shared = MenuBarController()
 
     private var statusItem: NSStatusItem?
+    private var actionNotice: NSPanel?
     private weak var store: AppGroupStore?
     private weak var backgroundScheduler: BackgroundScheduler?
     private var brokenCountCancellable: AnyCancellable?
@@ -192,22 +193,71 @@ final class MenuBarController: ObservableObject {
         MainPreferencesWindowController.shared.showWindow()
     }
 
-    @objc private func scrapeNowAction() {
+    @MainActor @objc private func scrapeNowAction() {
         ActivityLogger.log("menubar", "scrape now triggered")
-        backgroundScheduler?.scrapeAllDueTrackers(force: true)
+        guard let backgroundScheduler else {
+            showActionResult("Stats Widget isn’t ready. Try refreshing again in a moment.")
+            return
+        }
+        backgroundScheduler.refreshFromUser()
     }
 
-    @objc private func toggleLaunchAtLoginAction() {
+    @MainActor @objc private func toggleLaunchAtLoginAction() {
         let newValue = !LoginItemManager.isEnabled()
         do {
             try LoginItemManager.setEnabled(newValue)
+            showActionResult(newValue && LoginItemManager.requiresApproval()
+                ? "Allow Stats Widget in System Settings → General → Login Items."
+                : nil)
             ActivityLogger.log("menubar", "launch-at-login toggled", metadata: [
                 "enabled": "\(newValue)"
             ])
         } catch {
+            showActionResult("Couldn’t change Launch at Login. Check Login Items in System Settings.")
             ActivityLogger.log("menubar", "launch-at-login toggle failed", metadata: [
                 "error": error.localizedDescription
             ])
+        }
+    }
+
+    /// A short, local explanation for an explicit click. Do not request
+    /// notification permission, fire the tracker webhook or change focus.
+    @MainActor func showActionResult(_ message: String?) {
+        actionNotice?.orderOut(nil)
+        actionNotice = nil
+        guard let message,
+              let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main
+        else { return }
+        let bounds = screen.visibleFrame
+        let width = min(370, bounds.width - 32)
+        let text = NSTextField(wrappingLabelWithString: message)
+        text.font = .systemFont(ofSize: 14, weight: .medium)
+        text.preferredMaxLayoutWidth = width - 32
+        let height = ceil(text.fittingSize.height) + 28
+        let frame = NSRect(x: bounds.maxX - width - 16, y: bounds.maxY - height - 16, width: width, height: height)
+        let panel = NSPanel(contentRect: frame, styleMask: [.nonactivatingPanel, .borderless],
+                            backing: .buffered, defer: false)
+        panel.level = .floating
+        panel.hidesOnDeactivate = false
+        panel.ignoresMouseEvents = true
+        panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary, .transient]
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        let background = NSVisualEffectView(frame: NSRect(origin: .zero, size: frame.size))
+        background.material = .popover
+        background.state = .active
+        background.wantsLayer = true
+        background.layer?.cornerRadius = 12
+        background.layer?.masksToBounds = true
+        text.frame = background.bounds.insetBy(dx: 16, dy: 14)
+        background.addSubview(text)
+        panel.contentView = background
+        actionNotice = panel
+        panel.orderFrontRegardless()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self, weak panel] in
+            guard let self, let panel, self.actionNotice === panel else { return }
+            panel.orderOut(nil)
+            self.actionNotice = nil
         }
     }
 

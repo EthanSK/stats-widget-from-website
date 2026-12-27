@@ -8,6 +8,29 @@
 import XCTest
 
 final class DueScrapePlannerTests: XCTestCase {
+    func testOnlyFreshManualRefreshesCanStart() {
+        let ready = readyTracker(id: UUID())
+        let unfinished = Tracker()
+        var requests = [UUID]()
+        func attempt(_ id: UUID?, permitted: Bool = true, running: Set<UUID> = []) -> String? {
+            DueScrapePlanner.requestedRefresh(trackers: [ready, unfinished], selected: id,
+                permitted: permitted, running: running, start: { requests.append($0) })
+        }
+        XCTAssertTrue(attempt(ready.id, permitted: false)?.contains("memory") == true)
+        XCTAssertTrue(attempt(nil, permitted: false)?.contains("memory") == true)
+        XCTAssertNotNil(attempt(UUID()))
+        XCTAssertNotNil(attempt(unfinished.id))
+        XCTAssertNotNil(attempt(ready.id, running: [ready.id]))
+        XCTAssertNotNil(attempt(nil, running: [ready.id]))
+        XCTAssertNotNil(DueScrapePlanner.requestedRefresh(trackers: [], selected: nil,
+            permitted: true, running: [], start: { requests.append($0) }))
+        XCTAssertTrue(requests.isEmpty)
+        XCTAssertNil(attempt(nil))
+        XCTAssertEqual(requests, [ready.id])
+        XCTAssertNil(attempt(ready.id))
+        XCTAssertEqual(requests, [ready.id, ready.id])
+    }
+
     func testMissingReadingIsImmediatelyDue() {
         let tracker = readyTracker(id: UUID(uuidString: "11111111-1111-1111-1111-111111111111")!)
         let plan = DueScrapePlanner.plan(

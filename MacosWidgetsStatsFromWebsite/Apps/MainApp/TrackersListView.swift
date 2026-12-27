@@ -64,7 +64,7 @@ struct TrackersListView: View {
                             reading: readingsByTrackerID[tracker.id],
                             isRefreshing: backgroundScheduler.inFlightTrackerIDs.contains(tracker.id),
                             onEdit: { edit(tracker) },
-                            onRefresh: { backgroundScheduler.triggerScrapeNow(trackerID: tracker.id) },
+                            onRefresh: { backgroundScheduler.refreshFromUser(trackerID: tracker.id) },
                             onReIdentify: { reIdentify(tracker) }
                         )
                         .tag(tracker.id)
@@ -89,7 +89,7 @@ struct TrackersListView: View {
                                     }
                                 }
                                 Button("Scrape Now") {
-                                    backgroundScheduler.triggerScrapeNow(trackerID: tracker.id)
+                                    backgroundScheduler.refreshFromUser(trackerID: tracker.id)
                                 }
                                 // v0.21.7: renamed from "Export Selector Pack"
                                 // to the plain-English "Export Tracker Config"
@@ -240,7 +240,7 @@ struct TrackersListView: View {
             return
         }
 
-        backgroundScheduler.triggerScrapeNow(trackerID: selectedTrackerID)
+        backgroundScheduler.refreshFromUser(trackerID: selectedTrackerID)
     }
 
     private func exportSelectedSelectorPack() {
@@ -492,7 +492,7 @@ private struct TrackerRowView: View {
             .buttonStyle(.borderless)
             .labelStyle(.iconOnly)
             .disabled(isRefreshing)
-            .help("Scrape \(tracker.name.isEmpty ? "tracker" : tracker.name) now")
+            .help(isRefreshing ? "Refresh already in progress" : "Scrape \(tracker.name.isEmpty ? "tracker" : tracker.name) now")
             .accessibilityLabel("Scrape tracker now")
 
             Button(action: onEdit) {

@@ -151,12 +151,14 @@ final class BackgroundScheduler: ObservableObject {
         }
     }
 
-    /// v0.21.0 — single entry point for the menu-bar "Scrape Trackers
-    /// Now" command. When `force` is true we ignore `ScrapeDuePolicy`
-    /// and scrape every configured tracker; when false we only scrape
-    /// trackers that are actually due.
-    func scrapeAllDueTrackers(force: Bool) {
-        scrapeAllDueTrackers(force: force, source: "manual")
+    @MainActor func refreshFromUser(trackerID: UUID? = nil) {
+        let failure = DueScrapePlanner.requestedRefresh(
+            trackers: store.trackers, selected: trackerID,
+            permitted: EmergencyMemoryRelief.shared.permit() != nil,
+            running: inFlightTrackerIDs,
+            start: { triggerScrapeNow(trackerID: $0) }
+        )
+        MenuBarController.shared.showActionResult(failure)
     }
 
     private func scrapeAllDueTrackers(force: Bool, source: String) {
