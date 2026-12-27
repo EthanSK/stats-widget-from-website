@@ -92,6 +92,7 @@ final class MainPreferencesWindowController: NSObject, NSWindowDelegate {
         }
 
         let rootView = ContentView()
+            .windowZoom(minWidth: 720, minHeight: 465)
             .environmentObject(store)
             .environmentObject(backgroundScheduler)
         let hosting = NSHostingController(rootView: rootView)
