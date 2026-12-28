@@ -105,7 +105,7 @@ final class ChromeBrowserProfile {
                 let others = AppGroupStore.loadSharedConfiguration().browserAccounts
                     .filter { $0.id != profileName }
                     .map { configuration(profileName: $0.id) }
-                closeOtherBackgroundBrowsers(others, lease: lease, completion: completion)
+                closeOtherBackgroundBrowsers(others, lease: lease, canStart: canStart, completion: completion)
             } catch {
                 DispatchQueue.main.async { completion(.failure(error)) }
             }
@@ -115,8 +115,13 @@ final class ChromeBrowserProfile {
     private func closeOtherBackgroundBrowsers(
         _ configurations: [ChromeBrowserLaunchConfiguration],
         lease: BackgroundBrowserLease,
+        canStart: @escaping () -> Bool,
         completion: @escaping (Result<BackgroundBrowserLease, Error>) -> Void
     ) {
+        guard canStart() else {
+            DispatchQueue.main.async { completion(.failure(CancellationError())) }
+            return
+        }
         guard let configuration = configurations.first else {
             DispatchQueue.main.async { completion(.success(lease)) }
             return
@@ -127,33 +132,58 @@ final class ChromeBrowserProfile {
                 || foregroundLaunchedProcesses[port] != nil
                 || foregroundLaunchedApplications[port] != nil
         }
-        // Check the actual process arguments rather than the durable ownership
-        // sentinel: that sentinel can also belong to a visible login window
-        // opened by another app process. Never close such a window here.
-        guard !isVisible, let previousPID = findDedicatedBrowserPID(configuration: configuration),
-              findDedicatedHeadlessChromeViaPS(configuration: configuration) else {
-            closeOtherBackgroundBrowsers(Array(configurations.dropFirst()), lease: lease, completion: completion)
+        func advance() {
+            closeOtherBackgroundBrowsers(Array(configurations.dropFirst()), lease: lease,
+                                         canStart: canStart, completion: completion)
+        }
+        func busy(_ reason: String) {
+            ActivityLogger.log("browser", "round robin handoff failed: \(reason)", metadata: ["profile": configuration.profileName])
+            DispatchQueue.main.async { completion(.failure(NSError(domain: NSPOSIXErrorDomain, code: Int(EBUSY)))) }
+        }
+        guard !isVisible else { return advance() }
+        // A visible login in another app process can share the ownership sentinel.
+        // Read the PID and headless flag from the same parent in one snapshot. — GPT-6.3 Astra
+        guard let listing = Self.runPSAndReadOutput() else { return busy("process list unavailable") }
+        guard let previous = Self.dedicatedBrowser(in: listing, userDataDirectory: configuration.userDataDirectory),
+              previous.headless else {
+            advance()
             return
         }
         terminateHeadlessInstance(configuration: configuration) { [self] in
             probeQueue.async { [self] in
-                // Browser.close can drop CDP before Chromium finishes flushing
-                // its profile and exits. Reuse the startup-cleanup exit wait;
-                // wait for real work, rather than imposing a fixed pause or
-                // rejecting the next account while its predecessor is closing.
-                waitForProcessExit(pids: [previousPID], timeout: 1.5)
-                // A timeout is not proof of shutdown. Fail this check rather
-                // than silently exceeding the one-background-browser limit.
-                guard findDedicatedBrowserPID(configuration: configuration) == nil else {
-                    ActivityLogger.log("browser", "round robin handoff failed: previous browser still running", metadata: ["profile": configuration.profileName])
-                    DispatchQueue.main.async {
-                        completion(.failure(NSError(domain: NSPOSIXErrorDomain, code: Int(EBUSY))))
-                    }
-                    return
+                guard backgroundBrowserExited(pid: previous.pid, directory: configuration.userDataDirectory) else {
+                    return busy("could not confirm previous browser exit")
                 }
-                closeOtherBackgroundBrowsers(Array(configurations.dropFirst()), lease: lease, completion: completion)
+                advance()
             }
         }
+    }
+
+    /// Round robin keeps the lease while Chromium finishes writing its profile after CDP
+    /// disconnects. Wait off the main queue for the parent's macOS exit event. The limit
+    /// only bounds a stuck browser; normal exits wake us immediately. — GPT-6.3 Astra
+    func backgroundBrowserExited(pid: pid_t, directory: URL, timeout: TimeInterval = 5,
+                                 readListing: () -> String? = ChromeBrowserProfile.runPSAndReadOutput) -> Bool {
+        guard pid > 0 else { return false }
+        let deadline = DispatchTime.now() + timeout
+        let descriptor = kqueue()
+        defer { if descriptor >= 0 { close(descriptor) } }
+        var change = kevent(ident: UInt(pid), filter: Int16(EVFILT_PROC),
+                            flags: UInt16(EV_ADD | EV_ONESHOT), fflags: UInt32(NOTE_EXIT), data: 0, udata: nil)
+        var event = kevent()
+        var remaining = timespec(tv_sec: Int(timeout), tv_nsec: Int(timeout.truncatingRemainder(dividingBy: 1) * 1e9))
+        if descriptor >= 0 {
+            _ = kevent(descriptor, &change, 1, &event, 1, &remaining)
+        }
+        // Exit can precede registration or process reaping. This also covers an
+        // interrupted or unavailable monitor without restarting the timeout.
+        while kill(pid, 0) == 0 || errno != ESRCH {
+            guard DispatchTime.now() < deadline else { return false }
+            Thread.sleep(forTimeInterval: 0.02)
+        }
+        // Recheck the profile even after an exit event. It may have a new owner.
+        guard let listing = readListing() else { return false }
+        return Self.dedicatedBrowserPID(in: listing, userDataDirectory: directory) == nil
     }
 
     private let fileManager = FileManager.default
@@ -1103,39 +1133,17 @@ final class ChromeBrowserProfile {
         process.standardOutput = pipe
         process.standardError = FileHandle.nullDevice
 
-        let lock = NSLock()
-        var collected = Data()
-        let readHandle = pipe.fileHandleForReading
-        readHandle.readabilityHandler = { handle in
-            let chunk = handle.availableData
-            if chunk.isEmpty {
-                handle.readabilityHandler = nil
-                return
-            }
-            lock.lock()
-            collected.append(chunk)
-            lock.unlock()
-        }
-
         do {
             try process.run()
         } catch {
-            readHandle.readabilityHandler = nil
             return nil
         }
+        // A single reader drains the pipe while ps runs. Never race a pending
+        // readability callback against the final read during handover. — GPT-6.3 Astra
+        let snapshot = try? pipe.fileHandleForReading.readToEnd()
+        try? pipe.fileHandleForReading.close()
         process.waitUntilExit()
-
-        // Detach the readabilityHandler and drain anything still buffered. The handler
-        // may already have stopped firing (EOF) or we may need to read the trailing
-        // bytes synchronously.
-        readHandle.readabilityHandler = nil
-        let trailing = (try? readHandle.readToEnd()) ?? Data()
-
-        lock.lock()
-        collected.append(trailing)
-        let snapshot = collected
-        lock.unlock()
-
+        guard process.terminationStatus == 0, let snapshot, !snapshot.isEmpty else { return nil }
         return String(data: snapshot, encoding: .utf8)
     }
 
@@ -3587,6 +3595,10 @@ final class ChromeBrowserProfile {
 
     /// Extracted from findDedicatedBrowserPID to test profile matching independently of live browsers. — GPT-6.3 Astra
     static func dedicatedBrowserPID(in output: String, userDataDirectory: URL) -> pid_t? {
+        dedicatedBrowser(in: output, userDataDirectory: userDataDirectory)?.pid
+    }
+
+    static func dedicatedBrowser(in output: String, userDataDirectory: URL) -> (pid: pid_t, headless: Bool)? {
         // Round robin checks every other account on each turn. Most have no browser.
         // Skip parsing unrelated processes, but always use a fresh listing for each
         // probe: a login can open or the previous browser can exit during handover.
@@ -3610,7 +3622,7 @@ final class ChromeBrowserProfile {
                 continue
             }
             if let pid = pid_t(pidString.trimmingCharacters(in: .whitespaces)) {
-                return pid
+                return (pid, command.contains("--headless"))
             }
         }
         return nil

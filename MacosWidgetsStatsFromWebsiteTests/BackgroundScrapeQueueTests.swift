@@ -128,12 +128,52 @@ final class BackgroundScrapeQueueTests: XCTestCase {
     }
 
     func testHandoffWaitsForTheProcessAfterItsReadySignal() throws {
-        // Model Chromium closing its CDP connection while profile cleanup is
-        // still running. A socket/ready signal alone must not release the turn.
+        // Model CDP closing before cleanup finishes, including a real process
+        // outliving the old 1.5-second cutoff. — GPT-6.3 Astra
+        for delay in [0.2, 2.2] {
+            try withClosingBrowser(delay) { pid in
+                let started = DispatchTime.now()
+                XCTAssertTrue(ChromeBrowserProfile.shared.backgroundBrowserExited(pid: pid, directory: testDirectory))
+                XCTAssertLessThan(DispatchTime.now(), started + delay + 2)
+                XCTAssertEqual(kill(pid, 0), -1)
+            }
+        }
+    }
+
+    func testHandoffRejectsStuckBrowserWithoutKillingIt() throws {
+        try withClosingBrowser(10) { pid in
+            XCTAssertFalse(ChromeBrowserProfile.shared.backgroundBrowserExited(pid: pid, directory: testDirectory, timeout: 0.1))
+            XCTAssertEqual(kill(pid, 0), 0)
+        }
+    }
+
+    func testHandoffRechecksProfileAfterExitAndRejectsUnavailableListing() throws {
+        try withClosingBrowser(0.1) { pid in
+            let manager = ChromeBrowserProfile.shared
+            let replacement = "  123 Chromium --user-data-dir=\(testDirectory.path)"
+            XCTAssertFalse(manager.backgroundBrowserExited(pid: pid, directory: testDirectory) { replacement })
+            XCTAssertFalse(manager.backgroundBrowserExited(pid: pid, directory: testDirectory) { nil })
+            XCTAssertTrue(manager.backgroundBrowserExited(pid: pid, directory: testDirectory) { "  456 unrelated" })
+        }
+    }
+
+    func testHandoffUsesTheParentsOwnHeadlessFlag() {
+        let listing = """
+          41 Chromium --user-data-dir=\(testDirectory.path)
+          42 Chromium --user-data-dir=\(testDirectory.path) --headless --type=renderer
+        """
+        let parent = ChromeBrowserProfile.dedicatedBrowser(in: listing, userDataDirectory: testDirectory)
+        XCTAssertEqual(parent?.pid, 41)
+        XCTAssertEqual(parent?.headless, false)
+    }
+
+    private let testDirectory = URL(fileURLWithPath: "/test/Browser/Closing Account")
+
+    private func withClosingBrowser(_ delay: TimeInterval, check: (pid_t) -> Void) throws {
         let process = Process()
         let output = Pipe()
         process.executableURL = URL(fileURLWithPath: "/bin/sh")
-        process.arguments = ["-c", "printf ready; exec /bin/sleep 0.2"]
+        process.arguments = ["-c", "printf ready; exec /bin/sleep \(delay)"]
         process.standardOutput = output
         try process.run()
         defer {
@@ -141,7 +181,6 @@ final class BackgroundScrapeQueueTests: XCTestCase {
             process.waitUntilExit()
         }
         XCTAssertEqual(output.fileHandleForReading.readData(ofLength: 5), Data("ready".utf8))
-        ChromeBrowserProfile.shared.waitForProcessExit(pids: [process.processIdentifier], timeout: 1.5)
-        XCTAssertFalse(process.isRunning, "A closed connection does not mean the browser has exited")
+        check(process.processIdentifier)
     }
 }

@@ -22,6 +22,15 @@ Each entry looks like:
 ## Entries
 
 ---
+**Date:** 2026-12-28T17:30:37Z
+**Trigger:** A signed upgrade missed a reading while switching accounts.
+**Symptom:** Round robin returned EBUSY after a clean browser disconnect. This also happened before the profile lookup optimization.
+**Root cause:** The process can outlive the debugging connection by more than the former 1.5-second cleanup allowance. A 2.6-second disposable parent reproduced three failures in three attempts on 0.21.102.
+**Fix:** ChromeBrowserProfile.backgroundBrowserExited in 0.21.104 waits for the parent exit event under the existing lease and checks a fresh process listing. A stuck parent or an unavailable listing still blocks the next turn.
+**Guard:** BackgroundScrapeQueueTests covers slow shutdown, stuck and replaced parents, and missing process data. Check real browser handover separately with two disposable accounts and a visible login open.
+---
+
+---
 **Date:** 2026-12-28
 **Trigger:** Round-robin browser lookup performance
 **Symptom:** Checking inactive profiles repeatedly parsed every unrelated process.
