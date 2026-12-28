@@ -140,6 +140,24 @@ final class BackgroundScrapeQueueTests: XCTestCase {
         }
     }
 
+    func testHandoffLetsTrackedBrowserFinishSavingAfterDisconnect() {
+        for tracked in [false, true] {
+            for reachable in [false, true] {
+                for connected in [false, true] {
+                    let original = connected || tracked || !reachable
+                    XCTAssertEqual(ChromeBrowserProfile.needsTerminationFallback(
+                        waitsForParentExit: false, reachableAtStart: reachable,
+                        stillReachable: connected, trackedStillRunning: tracked
+                    ), original)
+                    XCTAssertEqual(ChromeBrowserProfile.needsTerminationFallback(
+                        waitsForParentExit: true, reachableAtStart: reachable,
+                        stillReachable: connected, trackedStillRunning: tracked
+                    ), connected || !reachable)
+                }
+            }
+        }
+    }
+
     func testHandoffRejectsStuckBrowserWithoutKillingIt() throws {
         try withClosingBrowser(10) { pid in
             XCTAssertFalse(ChromeBrowserProfile.shared.backgroundBrowserExited(pid: pid, directory: testDirectory, timeout: 0.1))

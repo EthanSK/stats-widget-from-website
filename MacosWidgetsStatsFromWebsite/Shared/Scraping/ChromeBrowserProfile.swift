@@ -149,7 +149,7 @@ final class ChromeBrowserProfile {
             advance()
             return
         }
-        terminateHeadlessInstance(configuration: configuration) { [self] in
+        terminateHeadlessInstance(configuration: configuration, waitsForParentExit: true) { [self] in
             probeQueue.async { [self] in
                 guard backgroundBrowserExited(pid: previous.pid, directory: configuration.userDataDirectory) else {
                     return busy("could not confirm previous browser exit")
@@ -1193,8 +1193,17 @@ final class ChromeBrowserProfile {
         )
     }
 
+    static func needsTerminationFallback(waitsForParentExit: Bool, reachableAtStart: Bool,
+                                         stillReachable: Bool, trackedStillRunning: Bool) -> Bool {
+        // During round robin, a disconnected browser can still be writing cookies.
+        // Let the caller wait for its actual exit. Retain the old fallback for
+        // unreachable starts, a stuck connection and other close paths. — GPT-6.3 Astra
+        stillReachable || !reachableAtStart || (trackedStillRunning && !waitsForParentExit)
+    }
+
     private func terminateHeadlessInstance(
         configuration: ChromeBrowserLaunchConfiguration,
+        waitsForParentExit: Bool = false,
         completion: @escaping () -> Void
     ) {
         let port = configuration.cdpPort
@@ -1257,7 +1266,12 @@ final class ChromeBrowserProfile {
 
                             let trackedStillRunning = trackedProcess?.isRunning == true
                                 || trackedApplication?.isTerminated == false
-                            if self.isCDPReachable(configuration: configuration) || trackedStillRunning || !cdpReachableAtStart {
+                            if Self.needsTerminationFallback(
+                                waitsForParentExit: waitsForParentExit,
+                                reachableAtStart: cdpReachableAtStart,
+                                stillReachable: self.isCDPReachable(configuration: configuration),
+                                trackedStillRunning: trackedStillRunning
+                            ) {
                                 if let trackedProcess, trackedProcess.isRunning {
                                     usedTrackedFallback = true
                                     trackedProcess.terminate()
