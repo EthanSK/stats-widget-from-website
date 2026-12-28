@@ -169,6 +169,16 @@ final class BackgroundScrapeQueueTests: XCTestCase {
 
     private let testDirectory = URL(fileURLWithPath: "/test/Browser/Closing Account")
 
+    func testHandoffSurvivesInvalidUTF8InUnrelatedArguments() {
+        let directory = URL(fileURLWithPath: "/test/Browser/Café/user-data")
+        var data = Data("  111 unrelated ".utf8)
+        data.append(0xff)
+        data.append(contentsOf: "\n  222 Chromium --user-data-dir=\(directory.path) --headless\n".utf8)
+        let listing = ChromeBrowserProfile.decodeProcessListing(data)
+        XCTAssertEqual(ChromeBrowserProfile.dedicatedBrowserPID(in: listing, userDataDirectory: directory), 222)
+        XCTAssertNil(ChromeBrowserProfile.dedicatedBrowserPID(in: listing, userDataDirectory: testDirectory))
+    }
+
     private func withClosingBrowser(_ delay: TimeInterval, check: (pid_t) -> Void) throws {
         let process = Process()
         let output = Pipe()

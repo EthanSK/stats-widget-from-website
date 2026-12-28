@@ -1144,7 +1144,13 @@ final class ChromeBrowserProfile {
         try? pipe.fileHandleForReading.close()
         process.waitUntilExit()
         guard process.terminationStatus == 0, let snapshot, !snapshot.isEmpty else { return nil }
-        return String(data: snapshot, encoding: .utf8)
+        return decodeProcessListing(snapshot)
+    }
+
+    // macOS ps can include non-UTF-8 bytes from unrelated arguments. Replace
+    // those bytes locally so the other profiles stay readable. — GPT-6.3 Astra
+    static func decodeProcessListing(_ data: Data) -> String {
+        String(decoding: data, as: UTF8.self)
     }
 
     /// v0.21.48 — public entry point to terminate the headed Chromium
