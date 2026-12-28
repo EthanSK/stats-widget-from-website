@@ -144,20 +144,22 @@ final class ChromeBrowserProfile {
             advance()
             return
         }
-        // Retain our own child across teardown, which removes it from the reuse map.
-        // An untracked PID alone is never authority to stop a slow writer. — GPT-6.3 Astra
-        let child = queue.sync { backgroundLaunchedProcesses[port] }
         terminateHeadlessInstance(configuration: configuration, waitsForParentExit: true) { [self] in
             probeQueue.async { [self] in
                 let started = DispatchTime.now()
                 let directory = configuration.userDataDirectory
                 let exited = backgroundBrowserExited(pid: previous.pid, directory: directory)
                 if !exited {
+                    guard canStart() else {
+                        DispatchQueue.main.async { completion(.failure(CancellationError())) }
+                        return
+                    }
+                    let child = queue.sync { closingBackgroundProcesses[previous.pid] }
                     guard let child, child.isRunning, child.processIdentifier == previous.pid,
-                          canStart(), !isCDPReachable(configuration: configuration),
+                          !isCDPReachable(configuration: configuration),
                           let listing = Self.runPSAndReadOutput(),
                           Self.isSameHeadlessChild(pid: previous.pid, directory: directory, listing: listing),
-                          !isLoginVisible(port: port), child.isRunning else {
+                          !isLoginVisible(port: port), canStart(), child.isRunning else {
                         return busy("could not confirm previous browser exit")
                     }
 
@@ -246,6 +248,9 @@ final class ChromeBrowserProfile {
     )
     private var backgroundLaunchedApplications: [Int: NSRunningApplication] = [:]
     private var backgroundLaunchedProcesses: [Int: Process] = [:]
+    // Keep ownership until exit, even if this round robin turn is cancelled
+    // or the process check fails. Closing children can never be reused. — GPT-6.3 Astra
+    private var closingBackgroundProcesses: [pid_t: Process] = [:]
     private var foregroundLaunchedApplications: [Int: NSRunningApplication] = [:]
     private var foregroundLaunchedProcesses: [Int: Process] = [:]
     private var backgroundUseCounts: [Int: Int] = [:]
@@ -1265,7 +1270,11 @@ final class ChromeBrowserProfile {
 
             // Remove in-process tracking before shutdown so another caller
             // cannot decide this instance is reusable while it is closing.
-            let trackedProcess = self.backgroundLaunchedProcesses.removeValue(forKey: port)
+            let backgroundProcess = self.backgroundLaunchedProcesses.removeValue(forKey: port)
+            if waitsForParentExit, let backgroundProcess, backgroundProcess.isRunning {
+                self.closingBackgroundProcesses[backgroundProcess.processIdentifier] = backgroundProcess
+            }
+            let trackedProcess = backgroundProcess
                 ?? self.foregroundLaunchedProcesses.removeValue(forKey: port)
             let trackedApplication = self.backgroundLaunchedApplications.removeValue(forKey: port)
                 ?? self.foregroundLaunchedApplications.removeValue(forKey: port)
@@ -2678,6 +2687,9 @@ final class ChromeBrowserProfile {
         queue.async { [weak self] in
             guard let self else { return }
 
+            if self.closingBackgroundProcesses[pid]?.isRunning == false {
+                self.closingBackgroundProcesses.removeValue(forKey: pid)
+            }
             var clearedProcess = false
             if self.backgroundLaunchedProcesses[port]?.processIdentifier == pid {
                 self.backgroundLaunchedProcesses.removeValue(forKey: port)
