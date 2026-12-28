@@ -150,22 +150,17 @@ final class ChromeBrowserProfile {
                 let directory = configuration.userDataDirectory
                 let exited = backgroundBrowserExited(pid: previous.pid, directory: directory)
                 if !exited {
-                    guard canStart() else {
-                        DispatchQueue.main.async { completion(.failure(CancellationError())) }
-                        return
+                    let requested = queue.sync {
+                        closingBackgroundProcesses[previous.pid]?.timedOut = true
+                        return requestStalledChildExit(previous.pid, configuration: configuration, canStart: canStart)
                     }
-                    let child = queue.sync { closingBackgroundProcesses[previous.pid] }
-                    guard let child, child.isRunning, child.processIdentifier == previous.pid,
-                          !isCDPReachable(configuration: configuration),
-                          let listing = Self.runPSAndReadOutput(),
-                          Self.isSameHeadlessChild(pid: previous.pid, directory: directory, listing: listing),
-                          !isLoginVisible(port: port), canStart(), child.isRunning else {
+                    guard requested else {
+                        if !canStart() {
+                            DispatchQueue.main.async { completion(.failure(CancellationError())) }
+                            return
+                        }
                         return busy("could not confirm previous browser exit")
                     }
-
-                    // Only the exact disconnected child that outlived the grace period
-                    // gets the old SIGTERM fallback. Still require proof of exit. — GPT-6.3 Astra
-                    child.terminate()
                     guard backgroundBrowserExited(pid: previous.pid, directory: directory, timeout: 1) else {
                         return busy("previous browser still running after termination request")
                     }
@@ -180,11 +175,30 @@ final class ChromeBrowserProfile {
     }
 
     private func isLoginVisible(port: Int) -> Bool {
-        queue.sync {
-            userVisiblePorts.contains(port)
-                || foregroundLaunchedProcesses[port] != nil
-                || foregroundLaunchedApplications[port] != nil
-        }
+        queue.sync { isLoginVisibleOnQueue(port: port) }
+    }
+
+    private func isLoginVisibleOnQueue(port: Int) -> Bool {
+        userVisiblePorts.contains(port)
+            || foregroundLaunchedProcesses[port] != nil
+            || foregroundLaunchedApplications[port] != nil
+    }
+
+    // On the serial browser queue. A cancelled turn may be followed by a
+    // login or refresh of that very same account. Only retry the exact child
+    // that already had its full grace period to save. — GPT-6.3 Astra
+    private func requestStalledChildExit(_ pid: pid_t, configuration: ChromeBrowserLaunchConfiguration,
+                                         canStart: () -> Bool) -> Bool {
+        guard let closing = closingBackgroundProcesses[pid], closing.timedOut,
+              closing.process.isRunning, closing.process.processIdentifier == pid, canStart(),
+              !isLoginVisibleOnQueue(port: configuration.cdpPort),
+              !isCDPReachable(configuration: configuration),
+              let listing = Self.runPSAndReadOutput(),
+              Self.isSameHeadlessChild(pid: pid, directory: configuration.userDataDirectory, listing: listing),
+              canStart(), closing.process.isRunning else { return false }
+        closingBackgroundProcesses[pid]?.timedOut = false
+        closing.process.terminate()
+        return true
     }
 
     static func isSameHeadlessChild(pid: pid_t, directory: URL, listing: String) -> Bool {
@@ -250,7 +264,7 @@ final class ChromeBrowserProfile {
     private var backgroundLaunchedProcesses: [Int: Process] = [:]
     // Keep ownership until exit, even if this round robin turn is cancelled
     // or the process check fails. Closing children can never be reused. — GPT-6.3 Astra
-    private var closingBackgroundProcesses: [pid_t: Process] = [:]
+    private var closingBackgroundProcesses: [pid_t: (process: Process, timedOut: Bool)] = [:]
     private var foregroundLaunchedApplications: [Int: NSRunningApplication] = [:]
     private var foregroundLaunchedProcesses: [Int: Process] = [:]
     private var backgroundUseCounts: [Int: Int] = [:]
@@ -734,6 +748,11 @@ final class ChromeBrowserProfile {
 
         if let pid = findDedicatedBrowserPID(configuration: configuration), Date() < deadline {
             if !loggedWait {
+                // Reuse the original exit check instead of starting another eight
+                // seconds of waiting. Still poll until the old browser is gone.
+                _ = requestStalledChildExit(pid, configuration: configuration) {
+                    foreground || EmergencyMemoryRelief.shared.permit() != nil
+                }
                 ActivityLogger.log("browser", "waiting for previous Chrome process before launch", metadata: [
                     "profile": configuration.profileName,
                     "port": "\(configuration.cdpPort)",
@@ -1272,7 +1291,7 @@ final class ChromeBrowserProfile {
             // cannot decide this instance is reusable while it is closing.
             let backgroundProcess = self.backgroundLaunchedProcesses.removeValue(forKey: port)
             if waitsForParentExit, let backgroundProcess, backgroundProcess.isRunning {
-                self.closingBackgroundProcesses[backgroundProcess.processIdentifier] = backgroundProcess
+                self.closingBackgroundProcesses[backgroundProcess.processIdentifier] = (backgroundProcess, false)
             }
             let trackedProcess = backgroundProcess
                 ?? self.foregroundLaunchedProcesses.removeValue(forKey: port)
@@ -2687,7 +2706,7 @@ final class ChromeBrowserProfile {
         queue.async { [weak self] in
             guard let self else { return }
 
-            if self.closingBackgroundProcesses[pid]?.isRunning == false {
+            if self.closingBackgroundProcesses[pid]?.process.isRunning == false {
                 self.closingBackgroundProcesses.removeValue(forKey: pid)
             }
             var clearedProcess = false
