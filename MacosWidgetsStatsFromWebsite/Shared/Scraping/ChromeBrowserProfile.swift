@@ -3579,13 +3579,25 @@ final class ChromeBrowserProfile {
     /// concurrently, because personal Chrome uses Chrome's default user-data-dir
     /// (`~/Library/Application Support/Google/Chrome`), never our app-group path.
     private func findDedicatedBrowserPID(configuration: ChromeBrowserLaunchConfiguration) -> pid_t? {
-        let needle = "--user-data-dir=\(configuration.userDataDirectory.path)"
         guard let output = Self.runPSAndReadOutput() else {
             return nil
         }
+        return Self.dedicatedBrowserPID(in: output, userDataDirectory: configuration.userDataDirectory)
+    }
 
-        for line in output.split(separator: "\n", omittingEmptySubsequences: false) {
-            let trimmed = String(line).trimmingCharacters(in: .whitespaces)
+    /// Extracted from findDedicatedBrowserPID to test profile matching independently of live browsers. — GPT-6.3 Astra
+    static func dedicatedBrowserPID(in output: String, userDataDirectory: URL) -> pid_t? {
+        // Round robin checks every other account on each turn. Most have no browser.
+        // Skip parsing unrelated processes, but always use a fresh listing for each
+        // probe: a login can open or the previous browser can exit during handover.
+        let needle = "--user-data-dir=\(userDataDirectory.path)"
+        var cursor = output.startIndex
+        while let match = output.range(of: needle, range: cursor..<output.endIndex) {
+            let newline = output[cursor..<match.lowerBound].lastIndex(of: "\n")
+            let start = newline.map { output.index(after: $0) } ?? cursor
+            let end = output[match.upperBound...].firstIndex(of: "\n") ?? output.endIndex
+            cursor = end
+            let trimmed = String(output[start..<end]).trimmingCharacters(in: .whitespaces)
             guard let space = trimmed.firstIndex(where: { $0 == " " || $0 == "\t" }) else { continue }
             let pidString = String(trimmed[..<space])
             let command = String(trimmed[space...])

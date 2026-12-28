@@ -21,6 +21,14 @@ Each entry looks like:
 
 ## Entries
 
+---
+**Date:** 2026-12-28
+**Trigger:** Round-robin browser lookup performance
+**Symptom:** Checking inactive profiles repeatedly parsed every unrelated process.
+**Root cause:** Browser lookup split the entire process listing and parsed each PID before checking the profile argument.
+**Fix:** In `ChromeBrowserProfile.dedicatedBrowserPID`, find the next matching argument and parse only that line. Keep a fresh process listing for each probe, including the post-exit check. A separate full-string check followed by scanning every line again was slower for late matches in the comparison.
+**Guard:** `BackgroundScrapeQueueTests` covers missing profiles, helper processes, the first valid parent and changing listings. Compare both early and late matches when measuring this path.
+
 (newest first)
 
 ---

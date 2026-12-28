@@ -103,6 +103,30 @@ final class BackgroundScrapeQueueTests: XCTestCase {
         wait(for: [completed], timeout: 3)
     }
 
+    func testBrowserLookupIgnoresOtherProfilesAndHelpersAndKeepsFirstParent() {
+        let directory = URL(fileURLWithPath: "/Test Data/Account A/user-data")
+        let flag = "--user-data-dir=\(directory.path)"
+        let listing = """
+            43 /Applications/Chromium --user-data-dir=/Test Data/Account B/user-data
+            44 Chromium Helper --type=renderer \(flag)
+        malformed Chromium \(flag)
+            45 Chromium \(flag) --type=gpu-process
+        """
+        XCTAssertNil(ChromeBrowserProfile.dedicatedBrowserPID(in: listing, userDataDirectory: directory))
+        let withParents = listing + "\n   46\tChromium \(flag)\n47 Chromium --headless \(flag)\n"
+        XCTAssertEqual(ChromeBrowserProfile.dedicatedBrowserPID(in: withParents, userDataDirectory: directory), 46)
+    }
+
+    func testBrowserLookupReflectsEachFreshListingDuringHandover() {
+        let directory = URL(fileURLWithPath: "/Test Data/Café/user-data")
+        let unrelated = String(repeating: "  101 unrelated\n", count: 1_000)
+        let parent = "  202 Chromium --headless --user-data-dir=\(directory.path)"
+        let probes: [(String, pid_t?)] = [(unrelated, nil), (unrelated + parent, 202), ("", nil), (unrelated, nil)]
+        for (listing, expected) in probes {
+            XCTAssertEqual(ChromeBrowserProfile.dedicatedBrowserPID(in: listing, userDataDirectory: directory), expected)
+        }
+    }
+
     func testHandoffWaitsForTheProcessAfterItsReadySignal() throws {
         // Model Chromium closing its CDP connection while profile cleanup is
         // still running. A socket/ready signal alone must not release the turn.
