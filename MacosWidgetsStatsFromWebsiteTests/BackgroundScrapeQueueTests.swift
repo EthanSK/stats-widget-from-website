@@ -158,6 +158,19 @@ final class BackgroundScrapeQueueTests: XCTestCase {
         }
     }
 
+    func testTimeoutFallbackRejectsReplacementsAndVisibleParents() {
+        let argument = "--user-data-dir=\(testDirectory.path)"
+        func matches(_ listing: String) -> Bool {
+            ChromeBrowserProfile.isSameHeadlessChild(pid: 123, directory: testDirectory, listing: listing)
+        }
+        XCTAssertTrue(matches("123 Chromium --headless \(argument)"))
+        XCTAssertFalse(matches("123 Chromium \(argument)"))
+        XCTAssertFalse(matches("456 Chromium --headless \(argument)"))
+        XCTAssertFalse(matches("123 Chromium --headless --user-data-dir=/different"))
+        XCTAssertFalse(matches("123 Chromium --headless --type=renderer \(argument)"))
+        XCTAssertFalse(matches(""))
+    }
+
     func testHandoffRejectsStuckBrowserWithoutKillingIt() throws {
         try withClosingBrowser(10) { pid in
             XCTAssertFalse(ChromeBrowserProfile.shared.backgroundBrowserExited(pid: pid, directory: testDirectory, timeout: 0.1))

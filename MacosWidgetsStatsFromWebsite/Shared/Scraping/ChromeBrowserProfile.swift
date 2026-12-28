@@ -127,11 +127,6 @@ final class ChromeBrowserProfile {
             return
         }
         let port = configuration.cdpPort
-        let isVisible = queue.sync {
-            userVisiblePorts.contains(port)
-                || foregroundLaunchedProcesses[port] != nil
-                || foregroundLaunchedApplications[port] != nil
-        }
         func advance() {
             closeOtherBackgroundBrowsers(Array(configurations.dropFirst()), lease: lease,
                                          canStart: canStart, completion: completion)
@@ -140,7 +135,7 @@ final class ChromeBrowserProfile {
             ActivityLogger.log("browser", "round robin handoff failed: \(reason)", metadata: ["profile": configuration.profileName])
             DispatchQueue.main.async { completion(.failure(NSError(domain: NSPOSIXErrorDomain, code: Int(EBUSY)))) }
         }
-        guard !isVisible else { return advance() }
+        guard !isLoginVisible(port: port) else { return advance() }
         // A visible login in another app process can share the ownership sentinel.
         // Read the PID and headless flag from the same parent in one snapshot. — GPT-6.3 Astra
         guard let listing = Self.runPSAndReadOutput() else { return busy("process list unavailable") }
@@ -149,14 +144,50 @@ final class ChromeBrowserProfile {
             advance()
             return
         }
+        // Retain our own child across teardown, which removes it from the reuse map.
+        // An untracked PID alone is never authority to stop a slow writer. — GPT-6.3 Astra
+        let child = queue.sync { backgroundLaunchedProcesses[port] }
         terminateHeadlessInstance(configuration: configuration, waitsForParentExit: true) { [self] in
             probeQueue.async { [self] in
-                guard backgroundBrowserExited(pid: previous.pid, directory: configuration.userDataDirectory) else {
-                    return busy("could not confirm previous browser exit")
+                let started = DispatchTime.now()
+                let directory = configuration.userDataDirectory
+                let exited = backgroundBrowserExited(pid: previous.pid, directory: directory)
+                if !exited {
+                    guard let child, child.isRunning, child.processIdentifier == previous.pid,
+                          canStart(), !isCDPReachable(configuration: configuration),
+                          let listing = Self.runPSAndReadOutput(),
+                          Self.isSameHeadlessChild(pid: previous.pid, directory: directory, listing: listing),
+                          !isLoginVisible(port: port), child.isRunning else {
+                        return busy("could not confirm previous browser exit")
+                    }
+
+                    // Only the exact disconnected child that outlived the grace period
+                    // gets the old SIGTERM fallback. Still require proof of exit. — GPT-6.3 Astra
+                    child.terminate()
+                    guard backgroundBrowserExited(pid: previous.pid, directory: directory, timeout: 1) else {
+                        return busy("previous browser still running after termination request")
+                    }
                 }
+                let elapsed = (DispatchTime.now().uptimeNanoseconds - started.uptimeNanoseconds) / 1_000_000
+                ActivityLogger.log("browser", "round robin browser exited", metadata: [
+                    "exitWaitMs": "\(elapsed)", "neededTermination": exited ? "false" : "true"
+                ])
                 advance()
             }
         }
+    }
+
+    private func isLoginVisible(port: Int) -> Bool {
+        queue.sync {
+            userVisiblePorts.contains(port)
+                || foregroundLaunchedProcesses[port] != nil
+                || foregroundLaunchedApplications[port] != nil
+        }
+    }
+
+    static func isSameHeadlessChild(pid: pid_t, directory: URL, listing: String) -> Bool {
+        guard let owner = dedicatedBrowser(in: listing, userDataDirectory: directory) else { return false }
+        return owner.pid == pid && owner.headless
     }
 
     /// Round robin keeps the lease while Chromium finishes writing its profile after CDP
