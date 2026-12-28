@@ -83,7 +83,15 @@ def release_values_for_ref(version: str, base_build: int) -> dict[str, str]:
     release_title = f"{DISPLAY_NAME} v{version}"
     release_channel = "branch"
 
-    if ref_type == "tag":
+    # Ethan's “draft-only” check uses the same signed app, with its own
+    # unpublished name per attempt. Never claim a real version or feed entry. — GPT-6.3 Astra
+    if os.environ.get("DRAFT_ONLY") == "true":
+        run_id = os.environ["GITHUB_RUN_ID"]
+        attempt = os.environ["GITHUB_RUN_ATTEMPT"]
+        release_channel = "draft"
+        release_tag = f"draft-{version}-{run_id}-{attempt}"
+        release_title = f"{DISPLAY_NAME} v{version} test build ({run_id}.{attempt})"
+    elif ref_type == "tag":
         match = TAG_RE.match(ref_name)
         if not match:
             fail(

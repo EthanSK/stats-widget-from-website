@@ -2,24 +2,26 @@
 
 This repo is wired for signed, notarized GitHub Releases plus a Sparkle appcast on the `gh-pages` branch.
 
-The release flow mirrors the pattern used by [Producer Player](https://github.com/EthanSK/producer-player) and [OBScene](https://github.com/EthanSK/OBScene): every push to `main` automatically builds, notarizes, publishes a GitHub Release, regenerates the Sparkle appcast, and rewrites `version.json` on `gh-pages` so the landing page's version badge stays current with zero manual intervention.
-
 ## What the workflow publishes
 
-The `Release` workflow runs on:
+The Release workflow reads the version and build number from `project.yml`.
+Pushes to `main` or `master` publish a GitHub release. When the version tag
+already exists, the release name gets a `-build.<run_number>` suffix.
+Only a canonical `vX.Y.Z` tag release updates the Sparkle feed and `version.json`.
+Manual runs use the selected ref unless you choose a draft.
 
-- pushes to `main` or `master` (auto-release on every commit)
-- tags matching `v*` (manual canonical tag releases)
-- manual `workflow_dispatch` (re-runs from the Actions tab)
+### Test a signed draft
 
-For branch/manual runs, the workflow reads the checked-in app version from `MacosWidgetsStatsFromWebsite/Apps/MainApp/Info.plist`.
+In Actions → Release → Run workflow, select a trusted branch or tag and
+check **Test a signed draft without publishing or updating users**.
+From the CLI, use `gh workflow run release.yml --ref <branch> -f draft_only=true`.
+Check the commit and SHA-256 in the run summary before testing the ZIP
+in Releases. Each attempt creates its own draft. The latest download and
+Sparkle feed stay unchanged. Use the normal release process to ship.
 
-- If `v<version>` does not already exist, it publishes that canonical tag.
-- If `v<version>` already exists, it publishes `v<version>-build.<github-run-number>` and patches the CI build's `CFBundleVersion` to a larger numeric Sparkle build number.
+### Public downloads
 
-That means repeated main-branch releases stay monotonic for Sparkle without forcing a marketing-version bump on every commit.
-
-Each release attaches:
+Each public release attaches:
 
 - a versioned ZIP: `Stats-Widget-from-Website-<release-tag>.zip`
 - a stable latest alias: `Stats-Widget-from-Website-latest.zip`

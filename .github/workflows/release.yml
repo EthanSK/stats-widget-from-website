@@ -32,6 +32,11 @@ on:
   # release. That's the same trade-off PP makes, and it matches Ethan's
   # stated preference (voice 4178).
   workflow_dispatch:
+    inputs:
+      draft_only:
+        description: "Test a signed draft without publishing or updating users"
+        type: boolean
+        default: false
   push:
     branches:
       - main
@@ -177,7 +182,7 @@ jobs:
             core.setOutput('should_skip', 'false');
 
   release:
-    name: Build, notarize, publish
+    name: Build, notarize and package
     needs: check-tag-race
     if: needs.check-tag-race.outputs.should_skip != 'true'
     runs-on: macos-latest
@@ -273,7 +278,13 @@ jobs:
 
       - name: Prepare release metadata
         id: meta
+        env:
+          DRAFT_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.draft_only }}
         run: python3 scripts/prepare_release_metadata.py --apply-plists
+
+      - name: Stop if draft selection and release metadata disagree
+        if: inputs.draft_only && steps.meta.outputs.RELEASE_CHANNEL != 'draft'
+        run: exit 1
 
       - name: Resolve Swift packages
         run: |
@@ -514,7 +525,24 @@ jobs:
           fi
           echo "ed_signature=$ED_SIGNATURE" >> "$GITHUB_OUTPUT"
 
+      - name: Save signed test build as a draft
+        if: env.RELEASE_CHANNEL == 'draft'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ZIP_PATH: ${{ steps.package.outputs.zip_path }}
+        run: |
+          set -euo pipefail
+          digest=$(shasum -a 256 "$ZIP_PATH" | cut -d ' ' -f1)
+          gh release create "$RELEASE_TAG" "$ZIP_PATH" --draft --target "$GITHUB_SHA" \
+            --title "$RELEASE_TITLE" \
+            --notes "Test build only. Commit $GITHUB_SHA. SHA-256 $digest."
+          gh release view "$RELEASE_TAG" --json isDraft,targetCommitish,assets \
+            | jq -e --arg sha "$GITHUB_SHA" --arg file "$ASSET_ZIP_FILENAME" \
+              '.isDraft and .targetCommitish == $sha and [.assets[].name] == [$file]'
+          echo "Draft $RELEASE_TAG · $GITHUB_SHA · SHA-256 $digest" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Compose release body
+        if: env.RELEASE_CHANNEL != 'draft'
         run: |
           set -euo pipefail
           {
@@ -536,6 +564,7 @@ jobs:
           } > build/release-notes.md
 
       - name: Publish GitHub Release
+        if: env.RELEASE_CHANNEL != 'draft'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.RELEASE_TAG }}
@@ -565,7 +594,7 @@ jobs:
       # release was triggered by a tag of the form `v<X.Y.Z>` (no
       # `-build.<N>` suffix). Branch-push releases still produce a
       # GitHub Release (the "Publish GitHub Release" step runs
-      # unconditionally) — they're useful as testing artifacts and
+      # for public builds) — they're useful as testing artifacts and
       # for the `Stats-Widget-from-Website-latest.zip` direct-download
       # path — but they don't pollute the appcast.xml that end-user
       # Sparkle clients poll.
